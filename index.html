@@ -111,6 +111,31 @@ header{padding-right:112px}
 .tile .em{font-size:min(11dvh,20vw,96px)}
 .tile svg{height:min(13dvh,24vw,110px);width:auto;max-width:94%}
 @media (orientation:landscape){.opcao.emoji,.opcao.fig,.opcao.img{font-size:min(34dvh,26vw,240px)}}
+
+/* 2026-12-27 Bruno: agrupar/classificar = arrastar item para o grupo
+   (touch+mouse; alternativa acessivel: tocar no item e depois no grupo) */
+#grupo-board{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+#grupo-instrucao{font-size:clamp(17px,3.2dvh,24px);font-weight:800;color:#33506e;text-align:center}
+#grupo-feedback{min-height:28px;text-align:center;font-size:clamp(16px,3dvh,23px);font-weight:800}
+#grupo-feedback.ok{color:#1e7d46}#grupo-feedback.erro{color:#c0392b}
+#grupo-itens{flex:1;min-height:0;overflow-y:auto;display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start;justify-content:center;padding:6px 2px;scrollbar-width:none}
+#grupo-itens::-webkit-scrollbar{display:none}
+.grupo-item{flex:1 1 138px;max-width:48%;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#fff;border:3px solid #ffd166;border-radius:18px;padding:8px 10px;font-size:clamp(15px,2.8dvh,21px);font-weight:700;line-height:1.2;text-align:center;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 5px 14px rgba(0,0,0,.08);overflow-wrap:anywhere}
+.grupo-item.so-img{flex:0 1 112px}
+.grupo-item .gimg{font-size:min(11dvh,20vw,84px);line-height:1.05}
+.grupo-item .gimg svg{height:min(13dvh,24vw,100px);width:auto;max-width:92%}
+.grupo-item.selecionado{border-color:#2e7fd9;outline:4px solid rgba(46,127,217,.35)}
+.grupo-item.arrastando{position:relative;z-index:15;cursor:grabbing;box-shadow:0 14px 28px rgba(0,0,0,.25);opacity:.95}
+.grupo-item.erro-grupo{animation:treme .4s;border-color:#e05252}
+#grupo-bins{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,42vw),1fr));gap:10px}
+.grupo-bin{min-height:96px;border:3px dashed #7fb3e8;border-radius:20px;background:rgba(255,255,255,.75);padding:8px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+.grupo-bin.destaque{border-color:#2e9e5b;background:#d9f5e3}
+.grupo-bin .gtitulo{font-size:clamp(16px,3dvh,23px);font-weight:900;text-align:center;color:#1d2b3a;overflow-wrap:anywhere}
+.grupo-bin .colocados{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.grupo-bin .grupo-item{flex:0 1 auto;max-width:100%;min-height:0;padding:4px 8px;border-color:#2e9e5b;background:#d9f5e3;font-size:14px;cursor:default;box-shadow:none}
+.grupo-bin .grupo-item .gimg{font-size:30px}
+.grupo-bin .grupo-item .gimg svg{height:36px}
+@media (max-height:640px){.grupo-bin{min-height:78px}.grupo-item{min-height:54px}}
 </style></head><body>
 <div id="app"></div>
 <button id="btn-tela" aria-label="Ampliar para a tela cheia">⛶ Ampliar</button>
@@ -238,7 +263,7 @@ function nav(){
 }
 function ligarNav(){
   document.getElementById('aplicador').onclick=abrirPainel;
-  document.getElementById('virar').onclick=()=>{pos++;virada=false;mostrar()};
+  document.getElementById('virar').onclick=()=>{pos=conjunto.mecanica==='grupo'?ordem.length:pos+1;virada=false;mostrar()};
   const ant=document.getElementById('anterior');if(pos>0)ant.onclick=()=>{pos--;virada=false;mostrar()};
 }
 function mostrar(){
@@ -262,6 +287,7 @@ function mostrar(){
     else document.getElementById('virarcarta').onclick=()=>{virada=true;mostrar()};
     atualizarRegistro();return;
   }
+  if(mec==='grupo')return mostrarGrupo(total);
   const ops=opcoesDoItem(it);
   const soImg=ops.some(o=>o.img);
   const cols=ops.length===4?2:(ops.length>=3?3:ops.length);
@@ -274,6 +300,108 @@ function mostrar(){
   ligarNav();
   app.querySelectorAll('.opcao').forEach(b=>b.onclick=()=>responder(b,it));
   atualizarRegistro();
+}
+
+let grupoSelecionado=null;
+function mostrarGrupo(total){
+  grupoSelecionado=null;
+  const grupos=[];
+  conjunto.itens.forEach(it=>it.opcoes.forEach(o=>{if(!grupos.includes(o.t))grupos.push(o.t)}));
+  const gruposOrdem=embaralharDiferente(grupos,treino.slug+'/'+conjunto.ordem+'/grupos');
+  const instr=(itemAtual().pergunta&&/arraste/i.test(itemAtual().pergunta))
+    ?itemAtual().pergunta:'Arraste cada item para o seu grupo.';
+  const chips=ordem.map((idx,p)=>{
+    const it=conjunto.itens[idx];
+    const certa=(it.opcoes.find(o=>o.ok)||{}).t||'';
+    const img=it.cena_img||it.emoji||'';
+    const txt=it.cena||(!img?it.pergunta:'');
+    return `<div class="grupo-item${img&&!txt?' so-img':''}" data-pos="${p}" data-certa="${esc(certa)}" tabindex="0" role="button" aria-label="item para arrastar">${img?`<span class="gimg">${img.startsWith('<svg')?img:esc(img)}</span>`:''}${txt?`<span>${esc(txt)}</span>`:''}</div>`;
+  }).join('');
+  const bins=gruposOrdem.map(g=>`<div class="grupo-bin" data-grupo="${esc(g)}" tabindex="0" role="button" aria-label="grupo ${esc(g)}"><div class="gtitulo">${esc(g)}</div><div class="colocados"></div></div>`).join('');
+  app.innerHTML=`<header><div id="titulo">${esc(treino.nome)} · Conjunto ${conjunto.ordem}</div>
+  <div id="prog">0 / ${total}</div>
+  <button class="iconbtn" id="aplicador" aria-label="Aplicador">⚙️</button></header>
+  <div id="barra"><div style="width:0%"></div></div>
+  <div id="grupo-board"><div id="grupo-instrucao">${esc(instr)}</div>
+  <div id="grupo-feedback"></div>
+  <div id="grupo-itens">${chips}</div>
+  <div id="grupo-bins">${bins}</div></div>`+nav();
+  ligarNav();ligarGrupo(total);atualizarRegistro();
+}
+function ligarGrupo(total){
+  const fb=document.getElementById('grupo-feedback');
+  const bins=[...app.querySelectorAll('.grupo-bin')];
+  function progresso(){
+    const feitos=app.querySelectorAll('.grupo-bin .grupo-item').length;
+    document.getElementById('prog').textContent=feitos+' / '+total;
+    document.querySelector('#barra>div').style.width=(feitos/total*100)+'%';
+    return feitos;
+  }
+  function tentar(chip,bin){
+    if(travado||!chip||!bin||chip.classList.contains('colocado'))return;
+    const p=parseInt(chip.dataset.pos);
+    if(chip.dataset.certa===bin.dataset.grupo){
+      if(primeiras[p]===undefined)primeiras[p]='acerto';
+      chip.classList.remove('selecionado');chip.classList.add('colocado');
+      chip.removeAttribute('tabindex');
+      bin.querySelector('.colocados').appendChild(chip);
+      grupoSelecionado=null;fb.className='ok';fb.textContent='Isso, encaixou!';beep(true);
+      atualizarRegistro();
+      if(progresso()>=total){travado=true;setTimeout(()=>{pos=ordem.length;virada=false;mostrar()},1000);}
+    }else{
+      if(primeiras[p]===undefined)primeiras[p]='erro';
+      chip.classList.remove('selecionado');grupoSelecionado=null;
+      chip.classList.add('erro-grupo');
+      setTimeout(()=>chip.classList.remove('erro-grupo'),450);
+      fb.className='erro';fb.textContent='Não é esse grupo. Tenta de novo.';beep(false);
+      atualizarRegistro();
+    }
+  }
+  function selecionar(chip){
+    if(chip.classList.contains('colocado'))return;
+    const ja=grupoSelecionado===chip;
+    app.querySelectorAll('.grupo-item.selecionado').forEach(c=>c.classList.remove('selecionado'));
+    grupoSelecionado=ja?null:chip;
+    if(grupoSelecionado){chip.classList.add('selecionado');
+      fb.className='';fb.textContent='Agora toque no grupo.';}
+  }
+  app.querySelectorAll('.grupo-item').forEach(chip=>{
+    let sx=0,sy=0,mexeu=false,arrastando=false;
+    chip.addEventListener('pointerdown',e=>{
+      if(travado||chip.classList.contains('colocado'))return;
+      sx=e.clientX;sy=e.clientY;mexeu=false;arrastando=true;
+      try{chip.setPointerCapture(e.pointerId)}catch(err){}
+    });
+    chip.addEventListener('pointermove',e=>{
+      if(!arrastando)return;
+      const dx=e.clientX-sx,dy=e.clientY-sy;
+      if(!mexeu&&Math.hypot(dx,dy)<8)return;
+      mexeu=true;chip.classList.add('arrastando');
+      chip.style.transform=`translate(${dx}px,${dy}px)`;
+      const alvo=document.elementsFromPoint(e.clientX,e.clientY)
+        .map(el=>el.closest?el.closest('.grupo-bin'):null).find(Boolean);
+      bins.forEach(b=>b.classList.toggle('destaque',b===alvo));
+    });
+    function soltar(e){
+      if(!arrastando)return;arrastando=false;
+      chip.classList.remove('arrastando');chip.style.transform='';
+      bins.forEach(b=>b.classList.remove('destaque'));
+      if(!mexeu){selecionar(chip);return;}
+      const alvo=document.elementsFromPoint(e.clientX,e.clientY)
+        .map(el=>el.closest?el.closest('.grupo-bin'):null).find(Boolean);
+      if(alvo)tentar(chip,alvo);
+      else{fb.className='';fb.textContent='Arraste até um grupo e solte.';}
+    }
+    chip.addEventListener('pointerup',soltar);
+    chip.addEventListener('pointercancel',soltar);
+    chip.addEventListener('keydown',e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();selecionar(chip);}});
+  });
+  bins.forEach(bin=>{
+    bin.addEventListener('click',()=>{if(grupoSelecionado)tentar(grupoSelecionado,bin);});
+    bin.addEventListener('keydown',e=>{
+      if((e.key==='Enter'||e.key===' ')&&grupoSelecionado){e.preventDefault();tentar(grupoSelecionado,bin);}});
+  });
 }
 function responder(btn,it){
   if(travado)return;
@@ -333,7 +461,7 @@ function abrirPainel(){atualizarRegistro();painel.classList.add('aberto')}
 function fecharPainel(){painel.classList.remove('aberto')}
 document.getElementById('p-fechar').onclick=fecharPainel;
 painel.addEventListener('click',e=>{if(e.target===painel)fecharPainel()});
-document.getElementById('p-virar').onclick=()=>{fecharPainel();if(conjunto){pos++;virada=false;mostrar()}};
+document.getElementById('p-virar').onclick=()=>{fecharPainel();if(conjunto){pos=conjunto.mecanica==='grupo'?ordem.length:pos+1;virada=false;mostrar()}};
 document.getElementById('p-embaralhar').onclick=()=>{fecharPainel();if(conjunto)comecar()};
 document.getElementById('p-conjuntos').onclick=()=>{fecharPainel();if(treino)location.hash=treino.slug};
 document.getElementById('p-menu').onclick=()=>{fecharPainel();location.hash=''};
@@ -343,9 +471,9 @@ function rotuloTela(){btnTela.textContent=document.fullscreenElement?'⛶ Reduzi
 btnTela.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){}rotuloTela()};
 document.addEventListener('fullscreenchange',rotuloTela);
 document.getElementById('p-ampliar').onclick=()=>{
-  fecharPainel();if(!conjunto||pos>=ordem.length)return;const it=itemAtual();
+  fecharPainel();if(!conjunto||pos>=ordem.length)return;const it=(conjunto.mecanica==='grupo'&&grupoSelecionado)?conjunto.itens[ordem[parseInt(grupoSelecionado.dataset.pos)]]:itemAtual();
   const _e2=document.getElementById('emoji2');const _ci=it.cena_img||it.emoji;if(_ci&&_ci.startsWith('<svg'))_e2.innerHTML=_ci;else _e2.textContent=_ci;
-  document.getElementById('balao2').textContent=virada&&it.verso?it.verso:it.cena;
+  document.getElementById('balao2').textContent=virada&&it.verso?it.verso:(it.cena||it.pergunta||'');
   document.getElementById('ampliar').classList.add('aberto');
 };
 document.getElementById('a-fechar').onclick=()=>document.getElementById('ampliar').classList.remove('aberto');
