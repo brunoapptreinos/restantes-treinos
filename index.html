@@ -175,9 +175,13 @@ function embaralhar(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor
    balanceada entre as posições, sem repetir a da pergunta anterior (com 2
    opções, sem 3 iguais seguidas, para não virar alternância previsível).
    O arranjo das opções é sorteado uma vez por abertura: voltar/avançar
-   página não muda a posição no meio do conjunto. */
+   página não muda a posição no meio do conjunto. A sequência de posições
+   da certa (quiz/vf) e a posição do destino certo de cada chip
+   (grupo/match/lacuna) também são lembradas: a abertura seguinte nunca
+   repete a anterior quando há alternativa (Bruno 2026-12-28: randomização
+   entre os estímulos em TODOS os treinos, a cada abertura, não só uma vez). */
 const _ultimaRand={};
-function _lerRand(k){try{return localStorage.getItem('treino-rand:'+k)}catch(e){return _ultimaRand[k]||null}}
+function _lerRand(k){try{return localStorage.getItem('treino-rand:'+k)||_ultimaRand[k]||null}catch(e){return _ultimaRand[k]||null}}
 function _gravarRand(k,v){_ultimaRand[k]=v;try{localStorage.setItem('treino-rand:'+k,v)}catch(e){}}
 function embaralharIndices(n,chave){
   if(n<2)return [...Array(n).keys()];
@@ -191,13 +195,43 @@ function embaralharIndices(n,chave){
     if(s!==ident&&s!==ultima&&(n<3||p[0]!==ultimoPrimeiro))break;
     p=embaralhar(p);
   }
+  if(p.join(',')===ident||p.join(',')===ultima||p[0]===ultimoPrimeiro){
+    /* garantia determinística se o sorteio insistir (n>=3) */
+    for(const r of [1,2,n-1]){const q=[...Array(n).keys()].map(i=>(i+r)%n);
+      if(q.join(',')!==ident&&q.join(',')!==ultima&&q[0]!==ultimoPrimeiro){p=q;break}}
+  }
   _gravarRand(chave,p.join(','));return p;
 }
 function embaralharDiferente(a,chave){
   return embaralharIndices(a.length,chave).map(i=>a[i]);
 }
 let _opsProntas={};
+function _assinaturaOpcoes(){
+  const pos=[],full=[];
+  ordem.forEach(idx=>{const it=conjunto.itens[idx];const ops=(it&&it.opcoes)||[];
+    if(ops.length<2||!_opsProntas[idx]){pos.push('-');full.push('-');return}
+    const arr=_opsProntas[idx];
+    pos.push(arr.map((o,i)=>o.ok?i:-1).filter(i=>i>=0).join('+'));
+    full.push(arr.map(o=>ops.indexOf(o)).join('.'));});
+  return pos.join(',')+'|'+full.join(';');
+}
 function prepararOpcoes(){
+  if(!conjunto||!conjunto.itens){_opsProntas={};return}
+  const chave=treino.slug+'/'+conjunto.ordem+'/opcoes';
+  const anterior=_lerRand(chave);
+  const posAnterior=anterior?anterior.split('|')[0]:null;
+  let reserva=null,reservaAss=null;
+  for(let tent=0;tent<300;tent++){
+    _prepararOpcoesUmaVez();
+    const ass=_assinaturaOpcoes(),posSeq=ass.split('|')[0];
+    if(!reserva||posSeq!==posAnterior){reserva=_opsProntas;reservaAss=ass;}
+    if(ass!==anterior&&posSeq!==posAnterior){
+      _gravarRand(chave,ass);return;}
+  }
+  /* sem alternativa (ex.: 1 item/1 posição possível): usa a melhor reserva */
+  _opsProntas=reserva;_gravarRand(chave,reservaAss);
+}
+function _prepararOpcoesUmaVez(){
   _opsProntas={};if(!conjunto||!conjunto.itens)return;
   const contagem={};let posAnterior=-1,conjAnterior='',corrida=0;
   ordem.forEach(idx=>{
@@ -227,9 +261,38 @@ function prepararOpcoes(){
     }
     if(arr._alvo>=0){const n=ops.length;contagem[n][arr._alvo]++;
       corrida=arr._alvo===posAnterior?corrida+1:1;posAnterior=arr._alvo;conjAnterior='';}
-    else{conjAnterior=arr._conj||'';posAnterior=-1;corrida=0;}
+    else{conjAnterior=arr._conj||'';/* mantem posAnterior: a proxima certa unica nao repete a ultima posicao */}
     _opsProntas[idx]=arr;
   });
+}
+function ordemDestinos(grupos){
+  /* grupo/match/lacuna: chips ja vem na ordem sorteada (ordem); aqui o
+     destino certo de cada chip muda de posicao a cada abertura, sem
+     repetir a sequencia da abertura anterior. Com 2 destinos e 2 itens
+     nao da para trocar ordem dos chips, lado dos destinos E sequencia
+     da certa ao mesmo tempo: alterna qual dos dois troca, para nenhum
+     virar posicao fixa previsivel. */
+  const chave=treino.slug+'/'+conjunto.ordem+'/'+boardModo;
+  if(grupos.length<2)return grupos;
+  const alvos=ordem.map(idx=>{const it=conjunto.itens[idx];
+    return boardModo==='lacuna'?it.cena:((it.opcoes.find(o=>o.ok)||{}).t||'');});
+  const ident=[...Array(grupos.length).keys()].join(',');
+  const binsAnterior=_lerRand(chave),certaAnterior=_lerRand(chave+'/certa');
+  let trocaBins=null,trocaCerta=null;
+  for(let tent=0;tent<200;tent++){
+    const cand=embaralhar(grupos);
+    const binsIdx=cand.map(g=>grupos.indexOf(g)).join(',');
+    const certaSeq=alvos.map(a=>cand.indexOf(a)).join(',');
+    const binsOk=binsIdx!==binsAnterior&&(grupos.length<3||binsIdx!==ident);
+    const certaOk=certaSeq!==certaAnterior;
+    if(binsOk&&certaOk){_gravarRand(chave,binsIdx);
+      _gravarRand(chave+'/certa',certaSeq);return cand;}
+    if(binsOk&&!trocaBins)trocaBins=[cand,binsIdx,certaSeq];
+    if(certaOk&&!trocaCerta)trocaCerta=[cand,binsIdx,certaSeq];
+  }
+  const esc=(trocaBins&&trocaCerta)
+    ?(Math.random()<.5?trocaBins:trocaCerta):(trocaBins||trocaCerta);
+  _gravarRand(chave,esc[1]);_gravarRand(chave+'/certa',esc[2]);return esc[0];
 }
 function opcoesDoItem(it){
   const idx=conjunto&&conjunto.itens?conjunto.itens.indexOf(it):-1;
@@ -326,7 +389,7 @@ function mostrarGrupo(total){
   else if(boardModo==='match')
     conjunto.itens.forEach(it=>{const c=(it.opcoes.find(o=>o.ok)||{}).t;if(c&&!grupos.includes(c))grupos.push(c)});
   else conjunto.itens.forEach(it=>{if(it.cena&&!grupos.includes(it.cena))grupos.push(it.cena)});
-  const gruposOrdem=embaralharDiferente(grupos,treino.slug+'/'+conjunto.ordem+'/'+boardModo);
+  const gruposOrdem=ordemDestinos(grupos);
   const instr=(itemAtual().pergunta&&/arraste/i.test(itemAtual().pergunta))
     ?itemAtual().pergunta
     :boardModo==='match'?'Arraste cada item para o seu par.'
